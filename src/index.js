@@ -4,7 +4,8 @@ if (require('electron-squirrel-startup')) {
 
 const { app, BrowserWindow, shell, ipcMain } = require('electron');
 const path = require('node:path');
-const { createWindow, updateGlobalShortcuts } = require('./utils/window');
+const { createWindow, updateGlobalShortcuts, revealWindowForInteraction } = require('./utils/window');
+const { createTray, destroyTray } = require('./utils/tray');
 const { setupGeminiIpcHandlers, stopMacOSAudioCapture, sendToRenderer } = require('./utils/gemini');
 const storage = require('./storage');
 
@@ -14,6 +15,13 @@ let mainWindow = null;
 
 function createMainWindow() {
     mainWindow = createWindow(sendToRenderer, geminiSessionRef);
+    createTray(mainWindow, {
+        revealWindow: revealWindowForInteraction,
+        onQuit: () => {
+            stopMacOSAudioCapture();
+            app.quit();
+        },
+    });
     return mainWindow;
 }
 
@@ -41,6 +49,7 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
+    destroyTray();
     stopMacOSAudioCapture();
     require('./utils/localai').closeLocalSession();
 });
@@ -291,7 +300,13 @@ function setupGeneralIpcHandlers() {
             for (let pageNumber = 1; pageNumber <= pageCount; pageNumber++) {
                 const page = await pdfDocument.getPage(pageNumber);
                 const content = await page.getTextContent();
-                pageTexts.push(content.items.map(item => ('str' in item ? item.str : '')).join(' '));
+                pageTexts.push(
+                    content.items
+                        .map(item => ('str' in item ? `${item.str}${item.hasEOL ? '\n' : ' '}` : ''))
+                        .join('')
+                        .replace(/[ \t]+\n/g, '\n')
+                        .trim()
+                );
                 page.cleanup();
             }
 
