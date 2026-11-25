@@ -142,20 +142,21 @@ export class AssistantView extends LitElement {
             font-weight: var(--font-weight-semibold);
         }
 
-        .response-container::-webkit-scrollbar {
+        ::-webkit-scrollbar {
             width: 6px;
+            height: 6px;
         }
 
-        .response-container::-webkit-scrollbar-track {
+        ::-webkit-scrollbar-track {
             background: transparent;
         }
 
-        .response-container::-webkit-scrollbar-thumb {
+        ::-webkit-scrollbar-thumb {
             background: var(--border-strong);
             border-radius: 3px;
         }
 
-        .response-container::-webkit-scrollbar-thumb:hover {
+        ::-webkit-scrollbar-thumb:hover {
             background: #444444;
         }
 
