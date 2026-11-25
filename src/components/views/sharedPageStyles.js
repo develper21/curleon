@@ -129,7 +129,13 @@ export const unifiedPageStyles = css`
         background-repeat: no-repeat;
         background-size: 12px;
         padding-right: 28px;
+        color-scheme: dark;
         cursor: pointer;
+    }
+
+    select.control option {
+        background: var(--bg-elevated, #191919);
+        color: var(--text-primary, #f5f5f5);
     }
 
     textarea.control {
@@ -170,5 +176,23 @@ export const unifiedPageStyles = css`
         .unified-page {
             padding: var(--space-md);
         }
+    }
+
+    ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: var(--border-strong);
+        border-radius: 3px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: #444444;
     }
 `;
