@@ -13,8 +13,18 @@ export class HistoryView extends LitElement {
                 height: 100%;
             }
 
+            .toolbar-row {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-sm);
+                flex-wrap: wrap;
+            }
+
             .search-wrap {
                 position: relative;
+                flex: 1;
+                min-width: 180px;
                 max-width: 280px;
             }
 
@@ -68,10 +78,151 @@ export class HistoryView extends LitElement {
                 background: var(--bg-hover);
             }
 
+            .session-card.selected {
+                background: rgba(59, 130, 246, 0.08);
+            }
+
+            .session-row-left {
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                min-width: 0;
+                flex: 1;
+            }
+
+            .session-checkbox {
+                width: 15px;
+                height: 15px;
+                margin: 0;
+                flex-shrink: 0;
+                accent-color: var(--accent);
+                cursor: pointer;
+                border-radius: 3px;
+            }
+
             .session-left {
                 display: flex;
                 flex-direction: column;
                 gap: 2px;
+                min-width: 0;
+            }
+
+            .session-right {
+                display: flex;
+                align-items: center;
+                gap: var(--space-sm);
+                flex-shrink: 0;
+            }
+
+            .delete-row-btn {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                width: 28px;
+                height: 28px;
+                padding: 0;
+                border: 1px solid transparent;
+                border-radius: var(--radius-sm);
+                background: transparent;
+                color: var(--text-muted);
+                cursor: pointer;
+                opacity: 0;
+                pointer-events: none;
+                transition:
+                    opacity var(--transition),
+                    color var(--transition),
+                    background var(--transition),
+                    border-color var(--transition);
+            }
+
+            .session-card:hover .delete-row-btn,
+            .session-card:focus-within .delete-row-btn,
+            .session-card.selected .delete-row-btn {
+                opacity: 1;
+                pointer-events: auto;
+            }
+
+            .delete-row-btn:hover {
+                color: var(--danger);
+                background: rgba(239, 68, 68, 0.12);
+                border-color: rgba(239, 68, 68, 0.28);
+            }
+
+            .delete-row-btn svg {
+                width: 15px;
+                height: 15px;
+                pointer-events: none;
+            }
+
+            .selection-bar {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: var(--space-sm);
+                padding: 8px var(--space-md);
+                border-bottom: 1px solid var(--border);
+                background: var(--bg-elevated);
+            }
+
+            .select-all-label {
+                display: inline-flex;
+                align-items: center;
+                gap: 10px;
+                font-size: var(--font-size-xs);
+                font-weight: var(--font-weight-medium);
+                color: var(--text-primary);
+                cursor: pointer;
+            }
+
+            .selection-count {
+                color: var(--text-muted);
+                font-weight: var(--font-weight-normal);
+            }
+
+            .toolbar-actions {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+            }
+
+            .action-btn {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+                padding: 6px 10px;
+                border-radius: var(--radius-sm);
+                border: 1px solid var(--border);
+                background: var(--bg-surface);
+                color: var(--text-secondary);
+                font-size: var(--font-size-xs);
+                font-weight: var(--font-weight-medium);
+                cursor: pointer;
+                transition:
+                    color var(--transition),
+                    background var(--transition),
+                    border-color var(--transition);
+            }
+
+            .action-btn:hover {
+                color: var(--text-primary);
+                background: var(--bg-hover);
+            }
+
+            .action-btn.danger {
+                color: var(--danger);
+                border-color: rgba(239, 68, 68, 0.3);
+                background: rgba(239, 68, 68, 0.08);
+            }
+
+            .action-btn.danger:hover {
+                background: rgba(239, 68, 68, 0.16);
+                border-color: rgba(239, 68, 68, 0.5);
+            }
+
+            .action-btn svg {
+                width: 13px;
+                height: 13px;
+                pointer-events: none;
             }
 
             .session-profile {
@@ -97,7 +248,15 @@ export class HistoryView extends LitElement {
             .detail-top {
                 display: flex;
                 align-items: center;
+                justify-content: space-between;
                 gap: var(--space-sm);
+            }
+
+            .detail-top-left {
+                display: flex;
+                align-items: center;
+                gap: var(--space-sm);
+                min-width: 0;
             }
 
             .back-btn {
@@ -265,6 +424,8 @@ export class HistoryView extends LitElement {
         loading: { type: Boolean },
         activeTab: { type: String },
         searchQuery: { type: String },
+        _selectedIds: { state: true },
+        _confirmDeleteAll: { state: true },
     };
 
     constructor() {
@@ -275,13 +436,15 @@ export class HistoryView extends LitElement {
         this.loading = true;
         this.activeTab = 'conversation';
         this.searchQuery = '';
+        this._selectedIds = [];
+        this._confirmDeleteAll = false;
         this.loadSessions();
     }
 
     async loadSessions() {
         try {
             this.loading = true;
-            this.sessions = await cheatingDaddy.storage.getAllSessions();
+            this.sessions = await curleon.storage.getAllSessions();
         } catch (error) {
             console.error('Error loading sessions:', error);
             this.sessions = [];
@@ -293,7 +456,7 @@ export class HistoryView extends LitElement {
 
     async openSession(sessionId) {
         try {
-            const session = await cheatingDaddy.storage.getSession(sessionId);
+            const session = await curleon.storage.getSession(sessionId);
             if (session) {
                 this.selectedSession = session;
                 this.selectedSessionId = sessionId;
@@ -313,6 +476,89 @@ export class HistoryView extends LitElement {
 
     handleSearchInput(e) {
         this.searchQuery = e.target.value;
+    }
+
+    _isSelected(sessionId) {
+        return this._selectedIds.includes(sessionId);
+    }
+
+    _toggleSelect(sessionId, e) {
+        e.stopPropagation();
+        this._confirmDeleteAll = false;
+        if (this._isSelected(sessionId)) {
+            this._selectedIds = this._selectedIds.filter(id => id !== sessionId);
+        } else {
+            this._selectedIds = [...this._selectedIds, sessionId];
+        }
+    }
+
+    _toggleSelectAll(filteredSessions) {
+        const filteredIds = filteredSessions.map(s => s.sessionId);
+        const allSelected = filteredIds.length > 0 && filteredIds.every(id => this._selectedIds.includes(id));
+        if (allSelected) {
+            this._selectedIds = this._selectedIds.filter(id => !filteredIds.includes(id));
+        } else {
+            this._selectedIds = Array.from(new Set([...this._selectedIds, ...filteredIds]));
+        }
+    }
+
+    async _deleteSession(sessionId, e) {
+        if (e) e.stopPropagation();
+        try {
+            await curleon.storage.deleteSession(sessionId);
+            this.sessions = this.sessions.filter(s => s.sessionId !== sessionId);
+            this._selectedIds = this._selectedIds.filter(id => id !== sessionId);
+            if (this.selectedSessionId === sessionId) {
+                this.closeSession();
+            }
+            this.requestUpdate();
+        } catch (error) {
+            console.error('Error deleting session:', error);
+        }
+    }
+
+    async _deleteSelected() {
+        const idsToDelete = [...this._selectedIds];
+        if (!idsToDelete.length) return;
+        try {
+            if (idsToDelete.length === this.sessions.length) {
+                await curleon.storage.deleteAllSessions();
+                this.sessions = [];
+            } else {
+                await Promise.all(idsToDelete.map(id => curleon.storage.deleteSession(id)));
+                const deletedSet = new Set(idsToDelete);
+                this.sessions = this.sessions.filter(s => !deletedSet.has(s.sessionId));
+            }
+            this._selectedIds = [];
+            this._confirmDeleteAll = false;
+            this.requestUpdate();
+        } catch (error) {
+            console.error('Error deleting selected sessions:', error);
+        }
+    }
+
+    async _deleteAllSessions() {
+        try {
+            await curleon.storage.deleteAllSessions();
+            this.sessions = [];
+            this._selectedIds = [];
+            this._confirmDeleteAll = false;
+            this.requestUpdate();
+        } catch (error) {
+            console.error('Error deleting all sessions:', error);
+        }
+    }
+
+    _renderBinIcon() {
+        return html`
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="3 6 5 6 21 6" />
+                <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                <path d="M10 11v6" />
+                <path d="M14 11v6" />
+                <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+            </svg>
+        `;
     }
 
     formatDate(timestamp) {
@@ -431,36 +677,125 @@ export class HistoryView extends LitElement {
 
     renderListView() {
         const filteredSessions = this.getFilteredSessions();
+        const selectedCount = this._selectedIds.length;
+        const allFilteredSelected =
+            filteredSessions.length > 0 && filteredSessions.every(session => this._selectedIds.includes(session.sessionId));
+        const someFilteredSelected =
+            !allFilteredSelected && filteredSessions.some(session => this._selectedIds.includes(session.sessionId));
+
         return html`
             <div class="page-title">History</div>
 
-            <div class="search-wrap">
-                <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/>
-                    <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-                </svg>
-                <input
-                    class="control"
-                    type="text"
-                    placeholder="Search sessions..."
-                    .value=${this.searchQuery}
-                    @input=${this.handleSearchInput}
-                />
+            <div class="toolbar-row">
+                <div class="search-wrap">
+                    <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                    </svg>
+                    <input
+                        class="control"
+                        type="text"
+                        placeholder="Search sessions..."
+                        .value=${this.searchQuery}
+                        @input=${this.handleSearchInput}
+                    />
+                </div>
+
+                ${!this.loading && this.sessions.length > 0 && selectedCount === 0
+                    ? html`
+                          <div class="toolbar-actions">
+                              ${this._confirmDeleteAll
+                                  ? html`
+                                        <button class="action-btn danger" @click=${this._deleteAllSessions}>
+                                            ${this._renderBinIcon()} Confirm delete all
+                                        </button>
+                                        <button class="action-btn" @click=${() => { this._confirmDeleteAll = false; }}>
+                                            Cancel
+                                        </button>
+                                    `
+                                  : html`
+                                        <button class="action-btn danger" @click=${() => { this._confirmDeleteAll = true; }}>
+                                            ${this._renderBinIcon()} Delete all
+                                        </button>
+                                    `}
+                          </div>
+                      `
+                    : ''}
             </div>
 
             <section class="list-shell">
+                ${!this.loading && selectedCount > 0
+                    ? html`
+                          <div class="selection-bar">
+                              <label class="select-all-label">
+                                  <input
+                                      type="checkbox"
+                                      class="session-checkbox"
+                                      .checked=${allFilteredSelected}
+                                      .indeterminate=${someFilteredSelected}
+                                      @change=${() => this._toggleSelectAll(filteredSessions)}
+                                  />
+                                  <span>Select all</span>
+                                  <span class="selection-count">(${selectedCount} selected)</span>
+                              </label>
+                              <div class="toolbar-actions">
+                                  <button class="action-btn" @click=${() => { this._selectedIds = []; }}>Clear</button>
+                                  <button class="action-btn danger" @click=${this._deleteSelected}>
+                                      ${this._renderBinIcon()} Delete (${selectedCount})
+                                  </button>
+                              </div>
+                          </div>
+                      `
+                    : ''}
+
                 <div class="sessions-list">
                     ${this.loading ? html`<div class="empty" style="margin:var(--space-md);">Loading sessions...</div>` : ''}
                     ${!this.loading && filteredSessions.length === 0 ? html`<div class="empty" style="margin:var(--space-md);">No matching sessions.</div>` : ''}
-                    ${!this.loading ? filteredSessions.map(session => html`
-                        <button class="session-card" @click=${() => this.openSession(session.sessionId)}>
-                            <div class="session-left">
-                                <span class="session-profile">${this._getProfileLabel(session)}</span>
-                                <span class="session-date">${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span>
-                            </div>
-                            ${session.messageCount > 0 ? html`<span class="session-badge">${session.messageCount}</span>` : ''}
-                        </button>
-                    `) : ''}
+                    ${!this.loading
+                        ? filteredSessions.map(session => {
+                              const selected = this._isSelected(session.sessionId);
+                              return html`
+                                  <div
+                                      class="session-card ${selected ? 'selected' : ''}"
+                                      role="button"
+                                      tabindex="0"
+                                      @click=${() => this.openSession(session.sessionId)}
+                                      @keydown=${e => {
+                                          if (e.key === 'Enter' || e.key === ' ') {
+                                              e.preventDefault();
+                                              this.openSession(session.sessionId);
+                                          }
+                                      }}
+                                  >
+                                      <div class="session-row-left">
+                                          <input
+                                              type="checkbox"
+                                              class="session-checkbox"
+                                              aria-label="Select session"
+                                              .checked=${selected}
+                                              @click=${e => e.stopPropagation()}
+                                              @change=${e => this._toggleSelect(session.sessionId, e)}
+                                          />
+                                          <div class="session-left">
+                                              <span class="session-profile">${this._getProfileLabel(session)}</span>
+                                              <span class="session-date">${this.formatDate(session.createdAt)} · ${this.formatTime(session.createdAt)}</span>
+                                          </div>
+                                      </div>
+                                      <div class="session-right">
+                                          ${session.messageCount > 0 ? html`<span class="session-badge">${session.messageCount}</span>` : ''}
+                                          <button
+                                              class="delete-row-btn"
+                                              title="Delete chat"
+                                              aria-label="Delete chat"
+                                              @click=${e => this._deleteSession(session.sessionId, e)}
+                                          >
+                                              ${this._renderBinIcon()}
+                                          </button>
+                                      </div>
+                                  </div>
+                              `;
+                          })
+                        : ''}
                 </div>
             </section>
         `;
@@ -473,12 +808,17 @@ export class HistoryView extends LitElement {
         return html`
             <div class="page-title">Session Detail</div>
             <div class="detail-top">
-                <button class="back-btn" @click=${this.closeSession}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="15 18 9 12 15 6"/>
-                    </svg>
+                <div class="detail-top-left">
+                    <button class="back-btn" @click=${this.closeSession}>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="15 18 9 12 15 6"/>
+                        </svg>
+                    </button>
+                    <span class="detail-info">${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} · ${this.formatTime(this.selectedSession.createdAt)}</span>
+                </div>
+                <button class="action-btn danger" @click=${() => this._deleteSession(this.selectedSessionId)} title="Delete chat">
+                    ${this._renderBinIcon()} Delete
                 </button>
-                <span class="detail-info">${this._getProfileLabel(this.selectedSession)} · ${this.formatDate(this.selectedSession.createdAt)} · ${this.formatTime(this.selectedSession.createdAt)}</span>
             </div>
             <div class="tab-row">
                 <button class="tab-btn ${this.activeTab === 'conversation' ? 'active' : ''}" @click=${() => { this.activeTab = 'conversation'; }}>
