@@ -23,7 +23,8 @@ export class MainView extends LitElement {
         }
 
         :host {
-            height: 100%;
+            min-height: 100%;
+            height: auto;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -34,6 +35,7 @@ export class MainView extends LitElement {
         .form-wrapper {
             width: 100%;
             max-width: 420px;
+            margin: auto 0;
             display: flex;
             flex-direction: column;
             gap: var(--space-md);
@@ -267,11 +269,17 @@ export class MainView extends LitElement {
         select {
             cursor: pointer;
             appearance: none;
+            color-scheme: dark;
             background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3e%3cpath stroke='%23999' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='M6 8l4 4 4-4'/%3e%3c/svg%3e");
             background-position: right 8px center;
             background-repeat: no-repeat;
             background-size: 14px;
             padding-right: 28px;
+        }
+
+        select option {
+            background: var(--bg-elevated, #191919);
+            color: var(--text-primary, #f5f5f5);
         }
 
         textarea {
@@ -681,6 +689,24 @@ export class MainView extends LitElement {
             color: var(--warning);
             line-height: var(--line-height);
         }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-strong);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #444444;
+        }
     `;
 
     static properties = {
@@ -752,22 +778,22 @@ export class MainView extends LitElement {
     async _loadFromStorage() {
         try {
             const [config, prefs, creds] = await Promise.all([
-                cheatingDaddy.storage.getConfig(),
-                cheatingDaddy.storage.getPreferences(),
-                cheatingDaddy.storage.getCredentials().catch(() => ({})),
+                curleon.storage.getConfig(),
+                curleon.storage.getPreferences(),
+                curleon.storage.getCredentials().catch(() => ({})),
             ]);
 
             const storedMode = prefs.providerMode || 'byok';
             this._mode = storedMode === 'cloud' ? 'byok' : storedMode;
 
             if (storedMode === 'cloud') {
-                await cheatingDaddy.storage.updatePreference('providerMode', this._mode);
+                await curleon.storage.updatePreference('providerMode', this._mode);
             }
 
             // Load keys
             this._token = creds.cloudToken || '';
-            this._geminiKey = (await cheatingDaddy.storage.getApiKey().catch(() => '')) || '';
-            this._groqKey = (await cheatingDaddy.storage.getGroqApiKey().catch(() => '')) || '';
+            this._geminiKey = (await curleon.storage.getApiKey().catch(() => '')) || '';
+            this._groqKey = (await curleon.storage.getGroqApiKey().catch(() => '')) || '';
             this._openaiKey = creds.openaiKey || '';
             this._geminiLiveModel = config.geminiLiveModel || 'gemini-3.1-flash-live-preview';
             this._groqModel = config.groqModel || 'qwen/qwen3.6-27b';
@@ -920,7 +946,7 @@ export class MainView extends LitElement {
         this._mode = mode;
         this._tokenError = false;
         this._keyError = false;
-        await cheatingDaddy.storage.updatePreference('providerMode', mode);
+        await curleon.storage.updatePreference('providerMode', mode);
         this.requestUpdate();
     }
 
@@ -928,8 +954,8 @@ export class MainView extends LitElement {
         this._token = val;
         this._tokenError = false;
         try {
-            const creds = await cheatingDaddy.storage.getCredentials().catch(() => ({}));
-            await cheatingDaddy.storage.setCredentials({ ...creds, cloudToken: val });
+            const creds = await curleon.storage.getCredentials().catch(() => ({}));
+            await curleon.storage.setCredentials({ ...creds, cloudToken: val });
         } catch (e) {}
         this.requestUpdate();
     }
@@ -937,52 +963,52 @@ export class MainView extends LitElement {
     async _saveGeminiKey(val) {
         this._geminiKey = val;
         this._keyError = false;
-        await cheatingDaddy.storage.setApiKey(val);
+        await curleon.storage.setApiKey(val);
         this.requestUpdate();
     }
 
     async _saveGroqKey(val) {
         this._groqKey = val;
-        await cheatingDaddy.storage.setGroqApiKey(val);
+        await curleon.storage.setGroqApiKey(val);
         this.requestUpdate();
     }
 
     async _saveGeminiLiveModel(val) {
         this._geminiLiveModel = val;
-        await cheatingDaddy.storage.updateConfig('geminiLiveModel', val);
+        await curleon.storage.updateConfig('geminiLiveModel', val);
         this.requestUpdate();
     }
 
     async _saveGroqModel(val) {
         this._groqModel = val;
-        await cheatingDaddy.storage.updateConfig('groqModel', val);
+        await curleon.storage.updateConfig('groqModel', val);
         this.requestUpdate();
     }
 
     async _saveGroqImageModel(val) {
         this._groqImageModel = val;
-        await cheatingDaddy.storage.updateConfig('groqImageModel', val);
+        await curleon.storage.updateConfig('groqImageModel', val);
         this.requestUpdate();
     }
 
     async _saveDisableGroqThinking(disabled) {
         this._disableGroqThinking = disabled;
-        await cheatingDaddy.storage.updateConfig('disableGroqThinking', disabled);
+        await curleon.storage.updateConfig('disableGroqThinking', disabled);
         this.requestUpdate();
     }
 
     async _saveOpenaiKey(val) {
         this._openaiKey = val;
         try {
-            const creds = await cheatingDaddy.storage.getCredentials().catch(() => ({}));
-            await cheatingDaddy.storage.setCredentials({ ...creds, openaiKey: val });
+            const creds = await curleon.storage.getCredentials().catch(() => ({}));
+            await curleon.storage.setCredentials({ ...creds, openaiKey: val });
         } catch (e) {}
         this.requestUpdate();
     }
 
     async _saveLocalLlmModel(val) {
         this._localLlmModel = val;
-        await cheatingDaddy.storage.updatePreference('localLlmModel', val);
+        await curleon.storage.updatePreference('localLlmModel', val);
         this.requestUpdate();
     }
 
@@ -999,7 +1025,7 @@ export class MainView extends LitElement {
 
     async _saveWhisperModel(val) {
         this._whisperModel = val;
-        await cheatingDaddy.storage.updatePreference('whisperModel', val);
+        await curleon.storage.updatePreference('whisperModel', val);
         this.requestUpdate();
     }
 
@@ -1349,11 +1375,11 @@ export class MainView extends LitElement {
                     this._mode === 'local'
                         ? html`
                               <div class="title-row">
-                                  <div class="page-title">Cheating Daddy <span class="mode-suffix">Local AI</span></div>
+                                  <div class="page-title">Curleon <span class="mode-suffix">Local AI</span></div>
                                   <button class="help-btn" @click=${this._openLocalHelp} aria-label="Open Local AI help">${helpIcon}</button>
                               </div>
                           `
-                        : html` <div class="page-title">${html`Cheating Daddy <span class="mode-suffix">BYOK</span>`}</div> `
+                        : html` <div class="page-title">${html`Curleon <span class="mode-suffix">BYOK</span>`}</div> `
                 }
                 <div class="page-subtitle">${this._mode === 'byok' ? 'Bring your own API keys' : 'Run models locally on your machine'}</div>
 
@@ -1377,7 +1403,7 @@ export class MainView extends LitElement {
                         <div class="help-section">
                             <div class="help-section-title">Native local AI</div>
                             <div class="help-section-text">
-                                Cheating Daddy runs llama.cpp and whisper.cpp directly. Everything stays on your computer — no external AI service or
+                                Curleon runs llama.cpp and whisper.cpp directly. Everything stays on your computer — no external AI service or
                                 Ollama installation is required.
                             </div>
                         </div>
@@ -1386,7 +1412,7 @@ export class MainView extends LitElement {
                             <div class="help-section-title">Automatic setup</div>
                             <div class="help-section-text">
                                 The correct native runners, selected Whisper model, and language model are downloaded and checksum-verified on first
-                                use. They are stored in the Cheating Daddy config directory.
+                                use. They are stored in the Curleon config directory.
                             </div>
                         </div>
 
