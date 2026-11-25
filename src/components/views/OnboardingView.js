@@ -15,22 +15,22 @@ export class OnboardingView extends LitElement {
 
         :host {
             display: block;
-            height: auto;
+            height: 100%;
             min-height: 0;
             width: 100%;
             position: relative;
-            overflow: visible;
+            overflow: hidden;
         }
 
         .onboarding {
             width: 100%;
-            min-height: 320px;
-            height: auto;
+            min-height: 100%;
+            height: 100%;
             position: relative;
             display: flex;
-            align-items: flex-start;
+            align-items: center;
             justify-content: center;
-            border-radius: 12px;
+            border-radius: 11px;
             border: 1px solid rgba(0, 0, 0, 0.08);
             overflow: hidden;
             background: #f0f0f0;
@@ -206,6 +206,24 @@ export class OnboardingView extends LitElement {
 
         .btn-back:hover {
             color: #555555;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        ::-webkit-scrollbar-thumb {
+            background: var(--border-strong);
+            border-radius: 3px;
+        }
+
+        ::-webkit-scrollbar-thumb:hover {
+            background: #444444;
         }
     `;
 
@@ -510,9 +528,9 @@ export class OnboardingView extends LitElement {
     async completeOnboarding() {
         if (this._isReadingResume) return;
         if (this.contextText.trim()) {
-            await cheatingDaddy.storage.updatePreference('customPrompt', this.contextText.trim());
+            await curleon.storage.updatePreference('customPrompt', this.contextText.trim());
         }
-        await cheatingDaddy.storage.updateConfig('onboarded', true);
+        await curleon.storage.updateConfig('onboarded', true);
         this.onComplete();
     }
 
@@ -520,7 +538,7 @@ export class OnboardingView extends LitElement {
         if (this.currentSlide === 0) {
             return html`
                 <div class="slide">
-                    <div class="slide-title">Cheating Daddy</div>
+                    <div class="slide-title">Curleon</div>
                     <div class="slide-text">Real-time AI that listens, watches, and helps during interviews, meetings, and exams.</div>
                     <div class="actions">
                         <button
