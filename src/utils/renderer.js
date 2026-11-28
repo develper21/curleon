@@ -2,14 +2,24 @@
 const { ipcRenderer } = require('electron');
 
 let mediaStream = null;
+let micMediaStream = null;
+let visualizerMicStream = null;
 let screenshotInterval = null;
 let audioContext = null;
+let micAudioContext = null;
+let visualizerAudioContext = null;
 let audioProcessor = null;
 let micAudioProcessor = null;
+let systemAnalyser = null;
+let micAnalyser = null;
+let visualizerMicAnalyser = null;
 let audioBuffer = [];
 const SAMPLE_RATE = 24000;
 const AUDIO_CHUNK_DURATION = 0.1; // seconds
 const BUFFER_SIZE = 4096; // Increased buffer size for smoother audio
+const WAVE_FFT_SIZE = 64;
+const waveFreqBuffer = new Uint8Array(WAVE_FFT_SIZE / 2);
+const waveTimeBuffer = new Uint8Array(WAVE_FFT_SIZE);
 
 let hiddenVideo = null;
 let offscreenCanvas = null;
@@ -146,9 +156,9 @@ async function initializeGemini(profile = 'interview', language = 'en-US') {
         const prefs = await storage.getPreferences();
         const success = await ipcRenderer.invoke('initialize-gemini', apiKey, prefs.customPrompt || '', profile, language);
         if (success) {
-            cheatingDaddy.setStatus('Live');
+            curleon.setStatus('Live');
         } else {
-            cheatingDaddy.setStatus('error');
+            curleon.setStatus('error');
         }
     }
 }
@@ -161,10 +171,10 @@ async function initializeLocal(profile = 'interview') {
 
     const success = await ipcRenderer.invoke('initialize-local', localLlmModel, whisperModel, profile, customPrompt);
     if (success) {
-        cheatingDaddy.setStatus('Local AI Live');
+        curleon.setStatus('Local AI Live');
         return true;
     } else {
-        cheatingDaddy.setStatus('error');
+        curleon.setStatus('error');
         return false;
     }
 }
@@ -177,17 +187,17 @@ async function initializeCloud(profile = 'interview') {
     const creds = await storage.getCredentials();
     const token = creds.cloudToken;
     if (!token || !token.trim()) {
-        cheatingDaddy.setStatus('error');
+        curleon.setStatus('error');
         return false;
     }
 
     const prefs = await storage.getPreferences();
     const success = await ipcRenderer.invoke('initialize-cloud', token, profile, prefs.customPrompt || '');
     if (success) {
-        cheatingDaddy.setStatus('Live');
+        curleon.setStatus('Live');
         return true;
     } else {
-        cheatingDaddy.setStatus('error');
+        curleon.setStatus('error');
         return false;
     }
 }
@@ -195,7 +205,7 @@ async function initializeCloud(profile = 'interview') {
 // Listen for status updates
 ipcRenderer.on('update-status', (event, status) => {
     console.log('Status update:', status);
-    cheatingDaddy.setStatus(status);
+    curleon.setStatus(status);
 });
 
 async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'medium') {
@@ -269,21 +279,28 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
 
                 console.log('Linux system audio capture via getDisplayMedia succeeded');
 
-                // Setup audio processing for Linux system audio
-                setupLinuxSystemAudioProcessing();
-            } catch (systemAudioError) {
-                console.warn('System audio via getDisplayMedia failed, trying screen-only capture:', systemAudioError);
-
-                // Fallback to screen-only capture
-                mediaStream = await navigator.mediaDevices.getDisplayMedia({
-                    video: {
-                        frameRate: 1,
-                        width: { ideal: 1920 },
-                        height: { ideal: 1080 },
-                    },
-                    audio: false,
-                });
+            // Setup audio processing for Linux system audio
+            const hasSystemAudio = setupSystemAudioProcessing();
+            if (!hasSystemAudio && audioMode === 'speaker_only') {
+                await startVisualizerMicFallback();
             }
+        } catch (systemAudioError) {
+            console.warn('System audio via getDisplayMedia failed, trying screen-only capture:', systemAudioError);
+
+            // Fallback to screen-only capture
+            mediaStream = await navigator.mediaDevices.getDisplayMedia({
+                video: {
+                    frameRate: 1,
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 },
+                },
+                audio: false,
+            });
+
+            if (audioMode === 'speaker_only') {
+                await startVisualizerMicFallback();
+            }
+        }
 
             // Additionally get microphone input for Linux based on audio mode
             if (audioMode === 'mic_only' || audioMode === 'both') {
@@ -331,7 +348,7 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
             console.log('Windows capture started with loopback audio');
 
             // Setup audio processing for Windows loopback audio only
-            setupWindowsLoopbackProcessing();
+            setupSystemAudioProcessing();
 
             if (audioMode === 'mic_only' || audioMode === 'both') {
                 let micStream = null;
@@ -364,14 +381,45 @@ async function startCapture(screenshotIntervalSeconds = 5, imageQuality = 'mediu
         console.log('Manual mode enabled - screenshots will be captured on demand only');
     } catch (err) {
         console.error('Error starting capture:', err);
-        cheatingDaddy.setStatus('error');
+        curleon.setStatus('error');
+    }
+}
+
+function createAnalyserNode(ctx, source) {
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = WAVE_FFT_SIZE;
+    analyser.smoothingTimeConstant = 0.72;
+    source.connect(analyser);
+    return analyser;
+}
+
+async function startVisualizerMicFallback() {
+    if (micAnalyser || visualizerMicAnalyser) return;
+    try {
+        visualizerMicStream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+                sampleRate: SAMPLE_RATE,
+                channelCount: 1,
+                echoCancellation: true,
+                noiseSuppression: true,
+                autoGainControl: true,
+            },
+            video: false,
+        });
+        visualizerAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+        const source = visualizerAudioContext.createMediaStreamSource(visualizerMicStream);
+        visualizerMicAnalyser = createAnalyserNode(visualizerAudioContext, source);
+    } catch (err) {
+        console.warn('Visualizer mic fallback unavailable:', err.message);
     }
 }
 
 function setupLinuxMicProcessing(micStream) {
-    // Setup microphone audio processing for Linux
-    const micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
+    // Setup microphone audio processing
+    micMediaStream = micStream;
+    micAudioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
     const micSource = micAudioContext.createMediaStreamSource(micStream);
+    micAnalyser = createAnalyserNode(micAudioContext, micSource);
     const micProcessor = micAudioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
 
     let audioBuffer = [];
@@ -401,10 +449,14 @@ function setupLinuxMicProcessing(micStream) {
     micAudioProcessor = micProcessor;
 }
 
-function setupLinuxSystemAudioProcessing() {
-    // Setup system audio processing for Linux (from getDisplayMedia)
+function setupSystemAudioProcessing() {
+    if (!mediaStream || mediaStream.getAudioTracks().length === 0) {
+        return false;
+    }
+
     audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
     const source = audioContext.createMediaStreamSource(mediaStream);
+    systemAnalyser = createAnalyserNode(audioContext, source);
     audioProcessor = audioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
 
     let audioBuffer = [];
@@ -429,36 +481,60 @@ function setupLinuxSystemAudioProcessing() {
 
     source.connect(audioProcessor);
     audioProcessor.connect(audioContext.destination);
+    return true;
 }
 
-function setupWindowsLoopbackProcessing() {
-    // Setup audio processing for Windows loopback audio only
-    audioContext = new AudioContext({ sampleRate: SAMPLE_RATE });
-    const source = audioContext.createMediaStreamSource(mediaStream);
-    audioProcessor = audioContext.createScriptProcessor(BUFFER_SIZE, 1, 1);
+function getAudioWaveData(barCount = 13) {
+    const analysers = [systemAnalyser, micAnalyser, visualizerMicAnalyser].filter(Boolean);
+    const bands = new Array(barCount).fill(0);
 
-    let audioBuffer = [];
-    const samplesPerChunk = SAMPLE_RATE * AUDIO_CHUNK_DURATION;
+    if (analysers.length === 0) {
+        return { level: 0, bands, hasAudioInput: false };
+    }
 
-    audioProcessor.onaudioprocess = async e => {
-        const inputData = e.inputBuffer.getChannelData(0);
-        audioBuffer.push(...inputData);
+    let maxLevel = 0;
+    const combinedBins = new Float32Array(waveFreqBuffer.length);
 
-        // Process audio in chunks
-        while (audioBuffer.length >= samplesPerChunk) {
-            const chunk = audioBuffer.splice(0, samplesPerChunk);
-            const pcmData16 = convertFloat32ToInt16(chunk);
-            const base64Data = arrayBufferToBase64(pcmData16.buffer);
-
-            await ipcRenderer.invoke('send-audio-content', {
-                data: base64Data,
-                mimeType: 'audio/pcm;rate=24000',
-            });
+    for (const analyser of analysers) {
+        analyser.getByteTimeDomainData(waveTimeBuffer);
+        let sumSq = 0;
+        for (let i = 0; i < waveTimeBuffer.length; i++) {
+            const normalized = (waveTimeBuffer[i] - 128) / 128;
+            sumSq += normalized * normalized;
         }
-    };
+        const rms = Math.sqrt(sumSq / waveTimeBuffer.length);
+        const level = Math.min(1, Math.max(0, (rms - 0.008) / 0.14));
+        if (level > maxLevel) {
+            maxLevel = level;
+        }
 
-    source.connect(audioProcessor);
-    audioProcessor.connect(audioContext.destination);
+        analyser.getByteFrequencyData(waveFreqBuffer);
+        for (let i = 0; i < waveFreqBuffer.length; i++) {
+            const val = waveFreqBuffer[i] / 255;
+            if (val > combinedBins[i]) {
+                combinedBins[i] = val;
+            }
+        }
+    }
+
+    const boostedLevel = maxLevel > 0 ? Math.pow(maxLevel, 0.72) : 0;
+    const halfSpan = (barCount - 1) / 2 || 1;
+
+    for (let i = 0; i < barCount; i++) {
+        const dist = Math.abs(i - halfSpan) / halfSpan;
+        // Map center bars to fundamental speech bins (1..6) and outer bars to higher harmonics (7..15)
+        const binIndex = Math.min(combinedBins.length - 1, 1 + Math.round(dist * 12));
+        const freqEnergy = Math.max(0, (combinedBins[binIndex] - 0.06) / 0.94);
+        const envelope = 1 - 0.45 * dist * dist;
+        const energy = Math.min(1, (boostedLevel * 0.68 + freqEnergy * 0.52) * envelope);
+        bands[i] = boostedLevel > 0.02 || freqEnergy > 0.06 ? energy : 0;
+    }
+
+    return {
+        level: boostedLevel,
+        bands,
+        hasAudioInput: true,
+    };
 }
 
 async function captureScreenshot(imageQuality = 'medium', isManual = false) {
@@ -651,7 +727,7 @@ async function captureManualScreenshot(imageQuality = null) {
                     // Response already displayed via streaming events (new-response/update-response)
                 } else {
                     console.error('Failed to get image response:', result.error);
-                    cheatingDaddy.addNewResponse(`Error: ${result.error}`);
+                    curleon.addNewResponse(`Error: ${result.error}`);
                 }
             };
             reader.readAsDataURL(blob);
@@ -675,20 +751,43 @@ function stopCapture() {
         audioProcessor = null;
     }
 
-    // Clean up microphone audio processor (Linux only)
     if (micAudioProcessor) {
         micAudioProcessor.disconnect();
         micAudioProcessor = null;
     }
+
+    systemAnalyser = null;
+    micAnalyser = null;
+    visualizerMicAnalyser = null;
 
     if (audioContext) {
         audioContext.close();
         audioContext = null;
     }
 
+    if (micAudioContext) {
+        micAudioContext.close();
+        micAudioContext = null;
+    }
+
+    if (visualizerAudioContext) {
+        visualizerAudioContext.close();
+        visualizerAudioContext = null;
+    }
+
     if (mediaStream) {
         mediaStream.getTracks().forEach(track => track.stop());
         mediaStream = null;
+    }
+
+    if (micMediaStream) {
+        micMediaStream.getTracks().forEach(track => track.stop());
+        micMediaStream = null;
+    }
+
+    if (visualizerMicStream) {
+        visualizerMicStream.getTracks().forEach(track => track.stop());
+        visualizerMicStream = null;
     }
 
     // Stop macOS audio capture if running
@@ -774,11 +873,11 @@ ipcRenderer.on('clear-sensitive-data', async () => {
 
 // Handle shortcuts based on current view
 function handleShortcut(shortcutKey) {
-    const currentView = cheatingDaddy.getCurrentView();
+    const currentView = curleon.getCurrentView();
 
     if (shortcutKey === 'ctrl+enter' || shortcutKey === 'cmd+enter') {
         if (currentView === 'main') {
-            cheatingDaddy.element().handleStart();
+            curleon.element().handleStart();
         } else {
             captureManualScreenshot();
         }
@@ -786,7 +885,7 @@ function handleShortcut(shortcutKey) {
 }
 
 // Create reference to the main app element
-const cheatingDaddyApp = document.querySelector('cheating-daddy-app');
+const curleonApp = document.querySelector('curleon-app');
 
 // ============ THEME SYSTEM ============
 const theme = {
@@ -1066,23 +1165,23 @@ const theme = {
     },
 };
 
-// Consolidated cheatingDaddy object - all functions in one place
-const cheatingDaddy = {
+// Consolidated curleon object - all functions in one place
+const curleon = {
     // App version
     getVersion: async () => ipcRenderer.invoke('get-app-version'),
 
     // Element access
-    element: () => cheatingDaddyApp,
-    e: () => cheatingDaddyApp,
+    element: () => curleonApp,
+    e: () => curleonApp,
 
     // App state functions - access properties directly from the app element
-    getCurrentView: () => cheatingDaddyApp.currentView,
-    getLayoutMode: () => cheatingDaddyApp.layoutMode,
+    getCurrentView: () => curleonApp.currentView,
+    getLayoutMode: () => curleonApp.layoutMode,
 
     // Status and response functions
-    setStatus: text => cheatingDaddyApp.setStatus(text),
-    addNewResponse: response => cheatingDaddyApp.addNewResponse(response),
-    updateCurrentResponse: response => cheatingDaddyApp.updateCurrentResponse(response),
+    setStatus: text => curleonApp.setStatus(text),
+    addNewResponse: response => curleonApp.addNewResponse(response),
+    updateCurrentResponse: response => curleonApp.updateCurrentResponse(response),
 
     // Core functionality
     initializeGemini,
@@ -1091,6 +1190,7 @@ const cheatingDaddy = {
     cancelLocalInitialization,
     startCapture,
     stopCapture,
+    getAudioWaveData,
     sendTextMessage,
     handleShortcut,
 
@@ -1109,7 +1209,7 @@ const cheatingDaddy = {
 };
 
 // Make it globally available
-window.cheatingDaddy = cheatingDaddy;
+window.curleon = curleon;
 
 // Load theme after DOM is ready
 if (document.readyState === 'loading') {
