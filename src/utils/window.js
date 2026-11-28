@@ -4,30 +4,47 @@ const storage = require('../storage');
 
 let mouseEventsIgnored = false;
 
-const NOTCH_SIZE = { width: 620, height: 80 };
-// Keep in sync with --notch-inverse-radius in CheatingDaddyApp.js.
-const NOTCH_SHOULDER_OVERHANG = 28;
-const NOTCH_WINDOW_WIDTH = NOTCH_SIZE.width + 2 * NOTCH_SHOULDER_OVERHANG;
-const NOTCH_LINE_HEIGHT = 4;
-const MAX_NOTCH_HEIGHT = 484;
+const DESKTOP_SIZE = { width: 960, height: 640 };
+const MIN_DESKTOP_SIZE = { width: 720, height: 500 };
+const MAX_DESKTOP_BOUND = 10000;
+
+const ISLAND_CONTENT_WIDTH = 620;
+// Keep horizontal/vertical stage padding in sync with .island-stage in CurleonApp.js.
+const ISLAND_STAGE_PADDING_X = 18;
+const ISLAND_STAGE_PADDING_TOP = 8;
+const ISLAND_STAGE_PADDING_BOTTOM = 22;
+const ISLAND_WINDOW_WIDTH = ISLAND_CONTENT_WIDTH + 2 * ISLAND_STAGE_PADDING_X;
+const ISLAND_TOP_OFFSET = 4;
+const ISLAND_MIN_HEIGHT = 60 + ISLAND_STAGE_PADDING_TOP + ISLAND_STAGE_PADDING_BOTTOM;
+const MAX_ISLAND_HEIGHT = 480 + ISLAND_STAGE_PADDING_TOP + ISLAND_STAGE_PADDING_BOTTOM;
+
+function getCenteredDesktopBounds(display) {
+    const workArea = display.workArea || display.bounds;
+    const width = Math.min(DESKTOP_SIZE.width, workArea.width);
+    const height = Math.min(DESKTOP_SIZE.height, workArea.height);
+    return {
+        x: workArea.x + Math.round((workArea.width - width) / 2),
+        y: workArea.y + Math.round((workArea.height - height) / 2),
+        width,
+        height,
+    };
+}
 
 function createWindow(sendToRenderer, geminiSessionRef) {
     const display = screen.getPrimaryDisplay();
-    const windowWidth = Math.min(NOTCH_WINDOW_WIDTH, display.bounds.width);
-    const windowHeight = NOTCH_SIZE.height;
+    const desktopBounds = getCenteredDesktopBounds(display);
 
     const mainWindow = new BrowserWindow({
-        width: windowWidth,
-        height: windowHeight,
-        minWidth: windowWidth,
-        minHeight: NOTCH_SIZE.height,
-        maxWidth: windowWidth,
-        maxHeight: MAX_NOTCH_HEIGHT,
-        resizable: false,
+        width: desktopBounds.width,
+        height: desktopBounds.height,
+        minWidth: Math.min(MIN_DESKTOP_SIZE.width, desktopBounds.width),
+        minHeight: Math.min(MIN_DESKTOP_SIZE.height, desktopBounds.height),
+        resizable: true,
         frame: false,
         transparent: true,
         hasShadow: false,
-        alwaysOnTop: process.platform === 'win32',
+        alwaysOnTop: false,
+        icon: path.join(__dirname, '../assets/Curleon.png'),
         webPreferences: {
             nodeIntegration: true,
             contextIsolation: false, // TODO: change to true
@@ -39,17 +56,7 @@ function createWindow(sendToRenderer, geminiSessionRef) {
         backgroundColor: '#00000000',
     });
 
-    mainWindow.setBounds(
-        {
-            x: display.bounds.x + Math.round((display.bounds.width - windowWidth) / 2),
-            y: display.bounds.y,
-            width: windowWidth,
-            height: windowHeight,
-        },
-        false
-    );
-    mainWindow.setAlwaysOnTop(true);
-    mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    mainWindow.setBounds(desktopBounds, false);
 
     const { session, desktopCapturer } = require('electron');
     session.defaultSession.setDisplayMediaRequestHandler(
@@ -62,10 +69,6 @@ function createWindow(sendToRenderer, geminiSessionRef) {
     );
 
     mainWindow.setContentProtection(true);
-    if (process.platform === 'win32') {
-        mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        mainWindow.setAlwaysOnTop(true, 'screen-saver', 1);
-    }
 
     // Hide from Windows taskbar
     if (process.platform === 'win32') {
@@ -175,11 +178,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
     if (keybinds.toggleVisibility) {
         try {
             globalShortcut.register(keybinds.toggleVisibility, () => {
-                if (mainWindow.isVisible()) {
-                    mainWindow.hide();
-                } else {
-                    mainWindow.showInactive();
-                }
+                toggleWindowVisibility(mainWindow);
             });
             console.log(`Registered toggleVisibility: ${keybinds.toggleVisibility}`);
         } catch (error) {
@@ -191,15 +190,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
     if (keybinds.toggleClickThrough) {
         try {
             globalShortcut.register(keybinds.toggleClickThrough, () => {
-                mouseEventsIgnored = !mouseEventsIgnored;
-                if (mouseEventsIgnored) {
-                    mainWindow.setIgnoreMouseEvents(true, { forward: true });
-                    console.log('Mouse events ignored');
-                } else {
-                    mainWindow.setIgnoreMouseEvents(false);
-                    console.log('Mouse events enabled');
-                }
-                mainWindow.webContents.send('click-through-toggled', mouseEventsIgnored);
+                setClickThrough(mainWindow, !mouseEventsIgnored);
             });
             console.log(`Registered toggleClickThrough: ${keybinds.toggleClickThrough}`);
         } catch (error) {
@@ -219,7 +210,7 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 
                     // Use the new handleShortcut function
                     mainWindow.webContents.executeJavaScript(`
-                        cheatingDaddy.handleShortcut('${shortcutKey}');
+                        curleon.handleShortcut('${shortcutKey}');
                     `);
                 } catch (error) {
                     console.error('Error handling next step shortcut:', error);
@@ -313,98 +304,59 @@ function updateGlobalShortcuts(keybinds, mainWindow, sendToRenderer, geminiSessi
 
 function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     let sessionActive = false;
-    let notchHeight = NOTCH_SIZE.height;
-    let notchLineWindow = null;
+    let islandHeight = ISLAND_MIN_HEIGHT;
+    let desktopBounds = null;
 
-    function showNotchLine() {
-        const display = screen.getDisplayMatching(mainWindow.getBounds());
-        const { x, y, width } = display.bounds;
-        const bounds = { x, y, width, height: NOTCH_LINE_HEIGHT };
+    function setDesktopBounds(savedBounds) {
+        const targetBounds = savedBounds || getCenteredDesktopBounds(screen.getDisplayMatching(mainWindow.getBounds()));
+        const display = screen.getDisplayMatching(targetBounds);
+        const workArea = display.workArea || display.bounds;
 
-        if (!notchLineWindow || notchLineWindow.isDestroyed()) {
-            notchLineWindow = new BrowserWindow({
-                ...bounds,
-                frame: false,
-                resizable: false,
-                movable: false,
-                focusable: false,
-                skipTaskbar: true,
-                hasShadow: false,
-                alwaysOnTop: true,
-                backgroundColor: '#000000',
-            });
-            notchLineWindow.setIgnoreMouseEvents(true);
-            notchLineWindow.on('closed', () => {
-                notchLineWindow = null;
-            });
-        } else {
-            notchLineWindow.setBounds(bounds, false);
-        }
+        const width = Math.max(Math.min(MIN_DESKTOP_SIZE.width, workArea.width), Math.min(targetBounds.width, workArea.width));
+        const height = Math.max(Math.min(MIN_DESKTOP_SIZE.height, workArea.height), Math.min(targetBounds.height, workArea.height));
+        const x = Math.max(workArea.x, Math.min(targetBounds.x, workArea.x + workArea.width - width));
+        const y = Math.max(workArea.y, Math.min(targetBounds.y, workArea.y + workArea.height - height));
 
-        notchLineWindow.setAlwaysOnTop(true);
-        notchLineWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-        notchLineWindow.showInactive();
+        mainWindow.setResizable(true);
+        mainWindow.setMinimumSize(Math.min(MIN_DESKTOP_SIZE.width, workArea.width), Math.min(MIN_DESKTOP_SIZE.height, workArea.height));
+        mainWindow.setMaximumSize(MAX_DESKTOP_BOUND, MAX_DESKTOP_BOUND);
+        mainWindow.setBounds({ x, y, width, height }, false);
     }
 
-    function hideNotchLine() {
-        if (notchLineWindow && !notchLineWindow.isDestroyed()) {
-            notchLineWindow.hide();
-        }
+    function setIslandBounds(height = islandHeight, { recenter = false } = {}) {
+        const currentBounds = mainWindow.getBounds();
+        const display = screen.getDisplayMatching(currentBounds);
+        const workArea = display.workArea || display.bounds;
+        const width = Math.min(ISLAND_WINDOW_WIDTH, workArea.width);
+
+        islandHeight = Math.max(ISLAND_MIN_HEIGHT, Math.min(MAX_ISLAND_HEIGHT, Math.round(height)));
+
+        const x = recenter
+            ? workArea.x + Math.round((workArea.width - width) / 2)
+            : Math.max(workArea.x, Math.min(currentBounds.x, workArea.x + workArea.width - width));
+        const y = recenter
+            ? workArea.y + ISLAND_TOP_OFFSET
+            : Math.max(workArea.y, Math.min(currentBounds.y, workArea.y + workArea.height - islandHeight));
+
+        mainWindow.setResizable(true);
+        mainWindow.setMinimumSize(width, ISLAND_MIN_HEIGHT);
+        mainWindow.setMaximumSize(width, MAX_ISLAND_HEIGHT);
+        mainWindow.setBounds({ x, y, width, height: islandHeight }, false);
+        mainWindow.setResizable(false);
     }
-
-    function closeNotchLine() {
-        if (notchLineWindow && !notchLineWindow.isDestroyed()) {
-            notchLineWindow.close();
-            notchLineWindow = null;
-        }
-    }
-
-    function setNotchBounds(height = notchHeight) {
-        const display = screen.getDisplayMatching(mainWindow.getBounds());
-        const width = Math.min(NOTCH_WINDOW_WIDTH, display.bounds.width);
-        const x = display.bounds.x + Math.round((display.bounds.width - width) / 2);
-        notchHeight = Math.max(NOTCH_SIZE.height, Math.min(MAX_NOTCH_HEIGHT, Math.round(height)));
-        mainWindow.setMinimumSize(width, NOTCH_SIZE.height);
-        mainWindow.setMaximumSize(width, MAX_NOTCH_HEIGHT);
-
-        mainWindow.setBounds(
-            {
-                x,
-                y: display.bounds.y,
-                width,
-                height: notchHeight,
-            },
-            false
-        );
-        if (sessionActive) {
-            showNotchLine();
-        }
-    }
-
-    mainWindow.on('hide', hideNotchLine);
-    mainWindow.on('show', () => {
-        if (sessionActive) {
-            showNotchLine();
-        }
-    });
-    mainWindow.on('closed', closeNotchLine);
-    mainWindow.on('move', () => {
-        if (sessionActive) {
-            setNotchBounds();
-        }
-    });
 
     function setSessionAlwaysOnTop(enabled) {
-        mainWindow.setAlwaysOnTop(enabled);
-        if (process.platform !== 'win32') {
-            mainWindow.setVisibleOnAllWorkspaces(enabled, { visibleOnFullScreen: enabled });
+        if (process.platform === 'win32') {
+            mainWindow.setAlwaysOnTop(enabled, enabled ? 'screen-saver' : 'normal', enabled ? 1 : 0);
+        } else {
+            mainWindow.setAlwaysOnTop(enabled);
         }
+        mainWindow.setVisibleOnAllWorkspaces(enabled, { visibleOnFullScreen: enabled });
     }
 
     ipcMain.on('view-changed', (event, view) => {
         if (!mainWindow.isDestroyed()) {
-            mainWindow.setAlwaysOnTop(true);
-            mainWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+            setSessionAlwaysOnTop(sessionActive);
         }
     });
 
@@ -414,16 +366,17 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
         }
 
         try {
+            if (!sessionActive) {
+                desktopBounds = mainWindow.getBounds();
+            }
             sessionActive = true;
             setSessionAlwaysOnTop(true);
-            setNotchBounds(notchHeight);
-            showNotchLine();
+            setIslandBounds(ISLAND_MIN_HEIGHT, { recenter: true });
             mainWindow.show();
             return { success: true };
         } catch (error) {
             sessionActive = false;
-            closeNotchLine();
-            console.error('Error entering session notch:', error);
+            console.error('Error entering session island:', error);
             return { success: false, error: error.message };
         }
     });
@@ -433,15 +386,19 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
             return { success: false, error: 'Main window is unavailable' };
         }
 
+        if (!sessionActive) {
+            return { success: true };
+        }
+
         if (!size || !Number.isFinite(size.height)) {
-            return { success: false, error: 'Invalid notch dimensions' };
+            return { success: false, error: 'Invalid island dimensions' };
         }
 
         try {
-            setNotchBounds(size.height);
+            setIslandBounds(size.height, { recenter: false });
             return { success: true };
         } catch (error) {
-            console.error('Error resizing app notch:', error);
+            console.error('Error resizing session island:', error);
             return { success: false, error: error.message };
         }
     });
@@ -453,12 +410,14 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
 
         try {
             sessionActive = false;
-            closeNotchLine();
-            setSessionAlwaysOnTop(true);
+            setSessionAlwaysOnTop(false);
+            setDesktopBounds(desktopBounds);
+            desktopBounds = null;
             mainWindow.show();
+            mainWindow.focus();
             return { success: true };
         } catch (error) {
-            console.error('Error exiting session notch:', error);
+            console.error('Error exiting session island:', error);
             return { success: false, error: error.message };
         }
     });
@@ -477,14 +436,8 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
 
     ipcMain.handle('toggle-window-visibility', async event => {
         try {
-            if (mainWindow.isDestroyed()) {
+            if (!toggleWindowVisibility(mainWindow)) {
                 return { success: false, error: 'Window has been destroyed' };
-            }
-
-            if (mainWindow.isVisible()) {
-                mainWindow.hide();
-            } else {
-                mainWindow.showInactive();
             }
             return { success: true };
         } catch (error) {
@@ -494,9 +447,51 @@ function setupWindowIpcHandlers(mainWindow, sendToRenderer, geminiSessionRef) {
     });
 }
 
+function setClickThrough(mainWindow, enabled) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mouseEventsIgnored = enabled;
+    if (mouseEventsIgnored) {
+        mainWindow.setIgnoreMouseEvents(true, { forward: true });
+        console.log('Mouse events ignored');
+    } else {
+        mainWindow.setIgnoreMouseEvents(false);
+        console.log('Mouse events enabled');
+    }
+    mainWindow.webContents.send('click-through-toggled', mouseEventsIgnored);
+}
+
+function toggleWindowVisibility(mainWindow) {
+    if (!mainWindow || mainWindow.isDestroyed()) return false;
+    if (mainWindow.isVisible()) {
+        mainWindow.hide();
+    } else {
+        if (mainWindow.isMinimized()) {
+            mainWindow.restore();
+        }
+        mainWindow.showInactive();
+    }
+    return true;
+}
+
+function revealWindowForInteraction(mainWindow) {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mouseEventsIgnored) {
+        setClickThrough(mainWindow, false);
+    }
+    if (mainWindow.isMinimized()) {
+        mainWindow.restore();
+    }
+    if (!mainWindow.isVisible()) {
+        mainWindow.show();
+    }
+    mainWindow.focus();
+}
+
 module.exports = {
     createWindow,
     getDefaultKeybinds,
     updateGlobalShortcuts,
     setupWindowIpcHandlers,
+    toggleWindowVisibility,
+    revealWindowForInteraction,
 };
