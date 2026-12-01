@@ -1,106 +1,57 @@
 name: Build Pipeline
 
 on:
-  push:
-    branches: [main]
-
-  pull_request:
-    branches: [main]
-
-  workflow_dispatch:
-    inputs:
-      include_macos:
-        description: 'Include macOS build'
-        required: false
-        type: boolean
-        default: false
-
-  workflow_call:
-    inputs:
-      include_macos:
-        description: 'Include macOS build'
-        required: false
-        type: boolean
-        default: false
-      ref:
-        description: 'Git ref to checkout and build'
-        required: false
-        type: string
-        default: ''
-
-permissions:
-  contents: read
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+    workflow_dispatch:
+    workflow_call:
+        inputs:
+            ref:
+                description: 'Git ref (tag or branch) to checkout and build'
+                required: false
+                type: string
+                default: ''
 
 jobs:
-  build:
-    name: Build (${{ matrix.platform }})
-    runs-on: ${{ matrix.os }}
+    build:
+        name: Build (${{ matrix.platform }})
+        runs-on: ${{ matrix.os }}
+        strategy:
+            fail-fast: false
+            matrix:
+                include:
+                    - platform: linux
+                      os: ubuntu-latest
+                      artifact_name: curleon-linux-x64
+                    - platform: windows
+                      os: windows-latest
+                      artifact_name: curleon-windows-x64
 
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - platform: linux
-            os: ubuntu-latest
-            artifact_name: curleon-linux-x64
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  ref: ${{ inputs.ref || github.ref }}
 
-          - platform: windows
-            os: windows-latest
-            artifact_name: curleon-windows-x64
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: '20'
+                  cache: 'npm'
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
+            - name: Install dependencies
+              run: npm ci
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
+            - name: Build installers with Electron Forge
+              run: npm run make
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build installers with Electron Forge
-        run: npm run make
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact_name }}
-          path: out/make/**/*
-          if-no-files-found: error
-          retention-days: 14
-
-  build-macos:
-    name: Build (macOS)
-    runs-on: macos-latest
-    if: inputs.include_macos == true
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref || github.ref }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build installers with Electron Forge
-        run: npm run make
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: curleon-macos
-          path: out/make/**/*
-          if-no-files-found: error
-          retention-days: 14
+            - name: Upload build artifacts
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ matrix.artifact_name }}
+                  path: |
+                      out/make/**/*
+                  if-no-files-found: error
+                  retention-days: 14
