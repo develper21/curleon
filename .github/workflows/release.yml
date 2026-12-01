@@ -1,6 +1,11 @@
 name: Release Pipeline
 
 on:
+    workflow_run:
+        workflows: ['Build Pipeline']
+        types:
+            - completed
+        branches: [main]
     push:
         tags:
             - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -33,11 +38,6 @@ on:
                 required: false
                 type: boolean
                 default: false
-            include_macos:
-                description: 'Include macOS build in release'
-                required: false
-                type: boolean
-                default: false
 
 permissions:
     contents: write
@@ -46,14 +46,17 @@ jobs:
     prepare:
         name: Prepare Version & Tag
         runs-on: ubuntu-latest
+        if: ${{ github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success' }}
         outputs:
             tag: ${{ steps.version.outputs.tag }}
             version: ${{ steps.version.outputs.version }}
+            should_release: ${{ steps.version.outputs.should_release }}
         steps:
             - name: Checkout repository
               uses: actions/checkout@v4
               with:
                   fetch-depth: 0
+                  ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
 
             - name: Setup Node.js
               uses: actions/setup-node@v4
@@ -68,12 +71,31 @@ jobs:
                       VERSION="${TAG#v}"
                       echo "tag=$TAG" >> "$GITHUB_OUTPUT"
                       echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                      echo "should_release=true" >> "$GITHUB_OUTPUT"
                       echo "Triggered by tag push: $TAG (version $VERSION)"
                       exit 0
                   fi
 
                   git config user.name "github-actions[bot]"
                   git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+                  if [ "${{ github.event_name }}" = "workflow_run" ]; then
+                      VERSION=$(node -p "require('./package.json').version")
+                      TAG="v${VERSION}"
+                      if git rev-parse "$TAG" >/dev/null 2>&1; then
+                          echo "Tag $TAG already exists; skipping automatic release."
+                          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+                          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                          echo "should_release=false" >> "$GITHUB_OUTPUT"
+                          exit 0
+                      fi
+                      git tag -a "$TAG" -m "Release ${TAG}"
+                      git push origin "$TAG"
+                      echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+                      echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                      echo "should_release=true" >> "$GITHUB_OUTPUT"
+                      exit 0
+                  fi
 
                   BUMP="${{ inputs.version_bump }}"
                   CUSTOM="${{ inputs.custom_version }}"
@@ -111,18 +133,20 @@ jobs:
 
                   echo "tag=$TAG" >> "$GITHUB_OUTPUT"
                   echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+                  echo "should_release=true" >> "$GITHUB_OUTPUT"
 
     build:
         name: Build Release Artifacts
         needs: prepare
+        if: ${{ needs.prepare.outputs.should_release == 'true' }}
         uses: ./.github/workflows/build.yml
         with:
-            include_macos: ${{ inputs.include_macos || false }}
             ref: ${{ needs.prepare.outputs.tag }}
 
     release:
         name: Publish GitHub Release
         needs: [prepare, build]
+        if: ${{ needs.prepare.outputs.should_release == 'true' }}
         runs-on: ubuntu-latest
         steps:
             - name: Download all build artifacts
@@ -139,11 +163,16 @@ jobs:
                       -name "*.rpm" -o \
                       -name "*.exe" -o \
                       -name "*.nupkg" -o \
-                      -name "RELEASES" -o \
-                      -name "*.dmg" -o \
-                      -name "*.zip" \
+                      -name "RELEASES" \
                   \) -exec cp -v {} dist-release/ \;
                   ls -la dist-release/
+
+            - name: Verify release files
+              run: |
+                  if [ -z "$(find dist-release -type f -print -quit)" ]; then
+                    echo "::error::No release artifacts found!"
+                    exit 1
+                  fi
 
             - name: Create GitHub Release
               uses: softprops/action-gh-release@v2
