@@ -1,17 +1,16 @@
 # Contributing
 
-Thanks for helping improve Eon AI. This guide covers local setup, coding conventions, and the checks a
+Thanks for helping improve Curleon. This guide covers local setup, coding conventions, and the checks a
 change is expected to pass. For security issues and secret handling, read [SECURITY.md](SECURITY.md)
 first — never report a vulnerability or a leaked key in a public issue.
 
 ## Getting started
 
-Requirements: Node.js and npm. The bundled local inference runtime ships binaries for macOS (Apple
-Silicon and Intel) and Windows x64; Linux can run the app but not local inference.
+Requirements: Node.js (v20+) and npm. Automated builds target Linux (`AppImage`) and Windows (`Squirrel`). The bundled local inference runtime ships binaries for Windows x64 and macOS; Linux can run the Electron app and cloud providers, but not local inference.
 
 ```bash
-git clone https://github.com/develper21/The_Eon_AI.git
-cd The_Eon_AI
+git clone https://github.com/develper21/curleon.git
+cd curleon
 npm install
 npm start
 ```
@@ -27,22 +26,29 @@ npm run lint      # Prints "No linting configured"
 ## Project layout
 
 ```
+.github/workflows/
+├── build.yml                # Automated Linux & Windows build pipeline
+└── release.yml              # Version tagging & GitHub Release pipeline
 src/
 ├── index.js                 # Main process entry, storage and general IPC handlers
 ├── index.html               # Renderer shell and Content-Security-Policy
 ├── preload.js               # Currently empty (contextIsolation is off)
 ├── storage.js               # Config, credentials, preferences, history, rate limits
+├── audioUtils.js            # Audio capture and processing helpers
 ├── components/
-│   ├── app/                 # Root application component
+│   ├── app/                 # Root application component (CurleonApp.js, AppHeader.js)
 │   └── views/               # Screen-level components (Lit)
 ├── utils/
 │   ├── window.js            # BrowserWindow creation, global shortcuts, window IPC
+│   ├── tray.js              # System tray integration
+│   ├── cloud.js             # Cloud provider helpers
 │   ├── gemini.js            # AI session handling and session IPC
 │   ├── localai.js           # Local llama.cpp / whisper.cpp sessions
 │   ├── native-ai-runtime.js # Verified runtime and model downloads
+│   ├── transportLogger.js   # Local transport logging
 │   ├── renderer.js          # Renderer-side IPC helpers
 │   └── prompts.js           # System prompts
-└── assets/                  # Vendored libraries (Lit, marked, highlight.js) — do not hand-edit
+└── assets/                  # App icons and vendored libraries (Lit, marked, highlight.js)
 ```
 
 ## Style
@@ -114,7 +120,7 @@ Before opening a pull request:
 2. Run `npm run typecheck` if the change touches TypeScript.
 3. Run `npm start` and confirm the app launches and the affected flow still works.
 4. Run the secret scan above.
-5. Note the platforms you tested. Local inference changes need a macOS or Windows check; if you could
+5. Note the platforms you tested (Linux and/or Windows). Local inference changes need a Windows check; if you could
    not test one, say so.
 
 In the description, explain the problem, the approach, and anything you deliberately left out. Include
