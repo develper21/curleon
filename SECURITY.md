@@ -1,7 +1,7 @@
 # Security Policy
 
 This document describes how security issues are reported, how secrets are handled, and the known
-security strengths and weaknesses of Eon AI. It applies to the Electron desktop app in this
+security strengths and weaknesses of Curleon. It applies to the Electron desktop app in this
 repository.
 
 ## Supported versions
@@ -11,8 +11,8 @@ maintained.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.8.x   | Yes       |
-| < 0.8   | No        |
+| 0.0.x   | Yes       |
+| < 0.0.1 | No        |
 
 ## Reporting a vulnerability
 
@@ -29,7 +29,7 @@ credential must be revoked first.
 
 ## Secret handling
 
-Eon AI is a bring-your-own-key (BYOK) application. API keys belong to the person running the app and
+Curleon is a bring-your-own-key (BYOK) application. API keys belong to the person running the app and
 must never enter the repository.
 
 ### Rules
@@ -82,8 +82,8 @@ with explicit authorization. Prefer revoking the key first, then purge so the al
 
 ```bash
 # 1. Work on a mirror clone
-git clone --mirror https://github.com/develper21/The_Eon_AI.git eon-purge.git
-cd eon-purge.git
+git clone --mirror https://github.com/develper21/curleon.git curleon-purge.git
+cd curleon-purge.git
 
 # 2. Replace the literal value everywhere in history.
 #    Take the exact string from the alert, never from this document, and delete the
@@ -109,8 +109,8 @@ mistake a known gap for a guarantee.
 ### Credential storage
 
 - API keys are written in plaintext to `credentials.json` in the per-user config directory
-  (`src/storage.js`): `~/Library/Application Support/cheating-daddy-config` on macOS,
-  `%APPDATA%\cheating-daddy-config` on Windows, `~/.config/cheating-daddy-config` on Linux.
+  (`src/storage.js`): `~/Library/Application Support/curleon-config` on macOS,
+  `%APPDATA%\curleon-config` on Windows, `~/.config/curleon-config` on Linux.
 - The file relies on operating-system file permissions. There is no OS keychain (Keychain, Credential
   Manager, libsecret) integration and no encryption at rest.
 - Consequence: any process or person with read access to the user's home directory can read the keys.
@@ -204,5 +204,5 @@ These are known gaps, tracked here rather than as guarantees:
 | Resume text              | Local config, included in prompts    | Selected provider, or local runtime only   |
 | Local models and runners | Local config directory               | Downloaded from GitHub / Hugging Face only |
 
-Clear all stored data from the app's settings, or delete the `cheating-daddy-config` directory, to
+Clear all stored data from the app's settings, or delete the `curleon-config` directory, to
 remove everything this application keeps.
